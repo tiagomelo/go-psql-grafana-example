@@ -1,0 +1,72 @@
+services:
+  psql_grafana_db:
+    image: postgres:17
+    container_name: ${POSTGRES_DATABASE_CONTAINER_NAME}
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - psql_grafana_db_data:/var/lib/postgresql/data
+    networks:
+      - psqldb-network
+
+  postgres_exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter
+    container_name: postgres_exporter
+    environment:
+      DATA_SOURCE_URI: "psql_grafana_db:5432/postgres?sslmode=disable"
+      DATA_SOURCE_USER: "${POSTGRES_USER}"
+      DATA_SOURCE_PASS: "${POSTGRES_PASSWORD}"
+    ports:
+      - "9187:9187"
+    networks:
+      - psqldb-network
+    depends_on:
+      - psql_grafana_db
+    restart: always
+
+  renderer:
+    image: grafana/grafana-image-renderer:latest
+    expose:
+      - 8081
+    networks:
+      - psqldb-network
+    restart: on-failure
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - 3000:3000
+    env_file:
+      - .env
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./provisioning/datasources:/etc/grafana/provisioning/datasources
+    networks:
+      - psqldb-network
+    depends_on:
+      - renderer
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - psqldb-network
+    depends_on:
+      - postgres_exporter
+    restart: on-failure
+
+networks:
+  psqldb-network:
+    driver: bridge
+
+volumes:
+  grafana_data:
+  psql_grafana_db_data:
